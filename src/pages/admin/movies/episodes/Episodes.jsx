@@ -1,7 +1,6 @@
 import { parseEpisode, episodeKey } from '../../../../utils/episodes';
 import { routeSegment, findRouteEntity } from '../../../../utils/nameRoutes';
-import { resolveMovieImages } from '../../../../utils/movieImages';
-import React, { useState, useContext, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useMovies } from '../../../../hooks/useCollections';
 import { useSearchParams } from 'react-router-dom';
 import ModalEpisodes from './ModalEpisodes';
@@ -12,18 +11,11 @@ import { BsSearch } from 'react-icons/bs';
 import { FaPlus } from 'react-icons/fa';
 import { MdMovie } from 'react-icons/md';
 
-import { AuthContext } from '../../../../contexts/AuthProvider';
-import { UserContext } from '../../../../contexts/UserProvider';
-import { getObjectById } from '../../../../services/firebaseResponse';
-import { NEW_EPISODE, YOUR_SERVICE_ID, YOUR_USER_ID } from '../../../../utils/Constants';
-import emailjs from "@emailjs/browser";
-
 const inner = { numberEpisode: "", title: "", movieID: "", url: "" };
 
 
 function Episodes() {
-    const users = useContext(UserContext);
-    const movies = useMovies() || [];
+    const movies = useMovies();
     
     const [searchParams, setSearchParams] = useSearchParams();
     const [selectedMovie, setSelectedMovie] = useState(null);
@@ -132,23 +124,7 @@ function Episodes() {
                     submitData.id = existingEp.id;
                     await updateDocument("Episodes", submitData);
                 } else {
-                    await addDocument("Episodes", submitData);       
-                    const listUser = users.filter(t => t?.listFavorite?.some(p => p == submitData.movieID));
-                    const movie = getObjectById(movies, submitData.movieID);
-                    
-                    listUser.forEach(p => {
-                        const templateParams = {
-                            to_email: p.email,
-                            user_name: p.name || p.email,
-                            movie_name: movie?.otherName || movie?.name || 'Phim Mới',
-                            episode_number: submitData.numberEpisode,
-                            release_date: new Date().toLocaleDateString('vi-VN'),
-                            movie_banner: resolveMovieImages(movie || {}).bannerUrl,
-                            watch_url: `https://mfilm.online/phim/${routeSegment(movie)}`
-                        };
-                        
-                        emailjs.send(YOUR_SERVICE_ID, NEW_EPISODE, templateParams, YOUR_USER_ID);
-                    });
+                    await addDocument("Episodes", submitData);
                 }
             } else {
                 await updateDocument("Episodes", submitData);
@@ -160,7 +136,7 @@ function Episodes() {
                 setLoading(false);
                 setProgress(0);
             }, 500);
-        } catch (err) {
+        } catch {
             alert("An error occurred. Please try again.");
             setLoading(false);
             setProgress(0);
@@ -228,26 +204,6 @@ function Episodes() {
                         await updateDocument("Episodes", submitData);
                     } else {
                         await addDocument("Episodes", submitData);
-
-                        const listUser = users.filter(t => t.listFavorite.some(p => p == submitData.movieID));
-                        listUser.map(p => {
-                            const templateParams = {
-                                to_email: p.email,
-                                user_name: p.name,
-                                movie_name: getObjectById(movies, submitData.movieID).name,
-                                episode_number: submitData.numberEpisode,
-                                release_date: new Date(),
-                            };
-                            console.log(templateParams);
-
-                            emailjs.send(
-                                YOUR_SERVICE_ID,
-                                NEW_EPISODE,
-                                templateParams,
-                                YOUR_USER_ID
-                            );
-
-                        });
                     }
                 }
 
@@ -263,7 +219,7 @@ function Episodes() {
                 setBulkText("");
             }, 1000);
 
-        } catch (err) {
+        } catch {
 
             alert("An error occurred during bulk import.");
             setLoading(false);

@@ -174,7 +174,7 @@ export default async function handler(req, res) {
                     slug: item.slug
                 });
 
-                if (!matchedMovie) continue;
+                if (!matchedMovie || matchedMovie.crawlImportState === 'pending') continue;
 
                 let detail;
                 try {
@@ -213,6 +213,7 @@ export default async function handler(req, res) {
                         const epRef = db.collection("Episodes").doc();
                         await epRef.set({
                             id: epRef.id,
+                            releaseMailAt: admin.firestore.FieldValue.serverTimestamp(),
                             movieID: matchedMovie.id,
                             title: matchedMovie.name,
                             numberEpisode: epNum,

@@ -2,7 +2,7 @@ import { newestMoviesFirst } from '../utils/movieRecency';
 import { stripRouteMetadata } from '../utils/nameRoutes';
 import { reportCatalogStatus } from '../utils/catalogStatus';
 import { resolveMovieImages, movieArtworkPatch } from '../utils/movieImages';
-import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, updateDoc, query, where, limit, orderBy, increment } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, updateDoc, query, where, limit, orderBy, increment, serverTimestamp } from "firebase/firestore";
 import { db } from "../config/firebaseConfig";
 import { uploadImageToCloudinary } from "../config/cloudinaryConfig";
 import { trackedSetDoc, trackedUpdateDoc, trackedDeleteDoc } from './catalogWrites.js';
@@ -37,6 +37,7 @@ export const addDocument = async (collectionName, values) => {
         const finalData = {
             ...stripRouteMetadata(values),
             id: docRef.id,
+            ...(['Movies', 'Episodes'].includes(collectionName) ? { releaseMailAt: serverTimestamp() } : {}),
             ...(CREATED_AT_COLLECTIONS.includes(collectionName) ? { createdAt: Date.now() } : {})
         };
         await trackedSetDoc(docRef, finalData);
@@ -70,6 +71,7 @@ export const fetchDocumentsRealtimePage = (collectionName, pageSize, callback) =
 
 export const updateDocument = async (collectionName, values, skipUpdatedAt = false) => {
     const { id, ...updatedValues } = stripRouteMetadata(values);
+    delete updatedValues.releaseMailAt;
     if (SECURE_ACCOUNTS_ENABLED && collectionName === 'Movies' && skipUpdatedAt && Object.keys(updatedValues).length === 1 && Object.hasOwn(updatedValues, 'views')) {
         await updateDoc(doc(db, 'Movies', id), { views: increment(1) }); return;
     }

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { accountServices } from '../server/accounts/firebase.js';
 import { createAccountService, fail } from '../server/accounts/service.js';
 import { validWorkerSecret, encryptedBackup, migrateAccounts } from '../server/accounts/worker.js';
+import { drainReleaseMail } from '../server/accounts/releaseMail.js';
 import { createPaymentService } from '../server/accounts/payments.js';
 import { createPublicProfileReader } from '../server/accounts/publicProfiles.js';
 
@@ -46,6 +47,10 @@ export default async function handler(req, res) {
             return res.status(200).json({ data: await publicProfileReader(body.ids) });
         }
         if (process.env.SECURE_ACCOUNTS_ENABLED !== 'true') fail(503, 'Account service is not enabled');
+        if (body.action === 'worker-release-mail') {
+            if (!validWorkerSecret(req.headers['x-mfilm-worker'])) fail(401, 'Worker authentication required');
+            return res.status(200).json({ data: await drainReleaseMail({ db: accountServices().db, kind: body.kind }) });
+        }
         const { db, auth } = accountServices();
         const service = createAccountService({ db, auth, encryptionKey: process.env.ACCOUNT_ENCRYPTION_KEY });
         const action = body.action;

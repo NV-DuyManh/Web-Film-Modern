@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { FaEdit, FaEnvelope, FaMapMarkerAlt, FaBirthdayCake, FaLock, FaEye, FaEyeSlash, FaPhoneAlt, FaSave, FaTimes, FaKey, FaCheck, FaShieldAlt, FaUser, FaVenusMars } from 'react-icons/fa';
 
-function ProfileForm({ isLogin, onSaveProfile, onSavePassword }) {
+function ProfileForm({ secureAccounts, isLogin, onSaveProfile, onSavePassword }) {
     const [isEditing, setIsEditing] = useState(false);
     const [formData, setFormData] = useState({ name: '', email: '', phone: '', address: '', dateOfBirth: '', sexID: '' });
     const [isChangingPassword, setIsChangingPassword] = useState(false);
@@ -15,7 +15,9 @@ function ProfileForm({ isLogin, onSaveProfile, onSavePassword }) {
                 phone: isLogin.phone || isLogin.phoneNumber,
                 address: isLogin.address,
                 dateOfBirth: isLogin.dateOfBirth,
-                sexID: isLogin.sexID
+                sexID: isLogin.sexID,
+                newMovieMail: isLogin.newMovieMail === true,
+                favoriteEpisodeMail: isLogin.favoriteEpisodeMail !== false
             });
         }
     }, [isLogin]);
@@ -37,13 +39,18 @@ function ProfileForm({ isLogin, onSaveProfile, onSavePassword }) {
                 phoneNumber: isLogin.phoneNumber || isLogin.phone,
                 address: isLogin.address,
                 dateOfBirth: isLogin.dateOfBirth,
-                sexID: isLogin.sexID
+                sexID: isLogin.sexID,
+                newMovieMail: isLogin.newMovieMail === true,
+                favoriteEpisodeMail: isLogin.favoriteEpisodeMail !== false
             });
         }
     };
 
     const submitProfile = async () => {
-        const success = await onSaveProfile(formData);
+        const { newMovieMail, favoriteEpisodeMail, ...fields } = formData;
+        if (secureAccounts && newMovieMail !== (isLogin.newMovieMail === true)) fields.newMovieMail = newMovieMail;
+        if (secureAccounts && favoriteEpisodeMail !== (isLogin.favoriteEpisodeMail !== false)) fields.favoriteEpisodeMail = favoriteEpisodeMail;
+        const success = await onSaveProfile(fields);
         if (success) setIsEditing(false);
     };
 
@@ -78,6 +85,21 @@ function ProfileForm({ isLogin, onSaveProfile, onSavePassword }) {
                     </div>
                 </div>
 
+                {secureAccounts && (
+                    <fieldset className="mb-5 space-y-2 text-white" disabled={!isEditing}>
+                        <legend className="mb-2 font-semibold">Email thông báo</legend>
+                        {[
+                            ['newMovieMail', 'Nhận email khi MFILM thêm phim mới'],
+                            ['favoriteEpisodeMail', 'Nhận email khi phim yêu thích có tập mới'],
+                        ].map(([field, label]) => (
+                            <label key={field} className="flex items-center gap-2">
+                                <input type="checkbox" checked={formData[field] === true}
+                                    onChange={event => setFormData({ ...formData, [field]: event.target.checked })} />
+                                {label}
+                            </label>
+                        ))}
+                    </fieldset>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
                     <div className="flex flex-col gap-2 group">
                         <label className="text-xs font-bold text-slate-200 flex items-center gap-2 uppercase tracking-wide group-focus-within:text-yellow-400 transition-colors">

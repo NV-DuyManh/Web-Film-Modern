@@ -144,7 +144,7 @@ function Profile() {
                 stats={{ watchedCount, reviewsCount, watchlistCount, followingCount }}
             />
             
-            <ProfileForm 
+            <ProfileForm secureAccounts={SECURE_ACCOUNTS_ENABLED}
                 isLogin={isLogin}
                 onSaveProfile={handleSaveProfile}
                 onSavePassword={handleSavePassword}

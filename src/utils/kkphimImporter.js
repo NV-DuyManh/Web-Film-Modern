@@ -1,4 +1,4 @@
-import { collection, doc, query, where, limit } from 'firebase/firestore';
+import { collection, doc, query, where, limit, serverTimestamp } from 'firebase/firestore';
 import { kkphimDocumentID, randomMoviePlanID } from './movieMaintenance.js';
 import { randomRentalPrice, rentalPriceRange } from './importRentalPricing.js';
 import { resolveMovieImages } from './movieImages.js';
@@ -115,7 +115,7 @@ export function createKkphimImporter({ db, io, catalog, onChange = () => {} }) {
         }
         const gallery = await fetchMovieImages(item.slug);
         const completion = { ...counts, ...(gallery.length ? { gallery } : {}), sourceUpdatedAt, sourceEpisodesFingerprint: signature, crawlEpisodeCursor: 0,
-            crawlImportState: 'complete', crawlJobId: jobId, crawlImportedEpisodes: stats.episodes };
+            releaseMailAt: serverTimestamp(), crawlImportState: 'complete', crawlJobId: jobId, crawlImportedEpisodes: stats.episodes };
         await io.update(movieRef, completion);
         Object.assign(movie, completion);
         const cachedMovie = data.Movies.find(value => value.id === movieRef.id);

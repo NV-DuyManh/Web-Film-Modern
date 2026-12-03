@@ -46,3 +46,6 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           if [ "$FORCE" = "true" ]; then args+=(--force); fi
           node scripts/cloudSync.mjs "${args[@]}"
+      - name: Deliver queued release emails
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.dry_run != true && vars.RELEASE_MAIL_ENABLED == 'true' && vars.SECURE_ACCOUNTS_ENABLED == 'true' }}
+        run: node scripts/deliverReleaseMail.mjs

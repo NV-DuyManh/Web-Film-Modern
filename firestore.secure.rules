@@ -77,6 +77,7 @@ service cloud.firestore {
       allow read: if admin() || worker();
       allow write: if admin() || (worker() && id in ['BackgroundQuota', 'AutoSync', 'CloudEpisodeSync', 'CatalogMaintenance', 'KkphimCrawler', 'DailyKkphimCrawler', 'KKPhimCrawler']);
     }
+    match /PublicCatalogControls/recent { allow read, write: if admin(); }
     match /MovieMaintenanceArchive/{id} { allow read, write: if admin() || worker(); }
     match /MovieArchive/{id} { allow read, write: if admin() || worker(); }
     match /MovieArchives/{id} { allow read, write: if admin() || worker(); }

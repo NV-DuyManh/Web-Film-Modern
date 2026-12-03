@@ -107,3 +107,29 @@ UI checks used a synthetic 90-second video on localhost: admin login/reveal,
 directory phone search, server switching, reload/resume and a 390-pixel viewport.
 No real money was transferred. A real phone and production end-to-end checks are
 still required after activation.
+
+## Release notification email
+
+Release email stays off until both the account cutover above and the release-mail
+configuration are active. In GitHub Actions, set repository variables
+`SECURE_ACCOUNTS_ENABLED=true` and `RELEASE_MAIL_ENABLED=true`. The existing
+`CLOUD_WORKER_TOKEN` must match the server setting. The email step runs on the
+scheduled episode sync on `main` and skips dry runs.
+
+On the production server, configure `RELEASE_MAIL_ENABLED=true`,
+`RELEASE_MAIL_START_AT` (the UTC activation timestamp, after the secure rules
+cutover), and `RELEASE_MAIL_DAILY_LIMIT` (positive maximum requests per Pacific
+day, chosen to leave capacity for recovery email). Set
+`EMAILJS_NEW_MOVIE_TEMPLATE_ID` and `EMAILJS_NEW_EPISODE_TEMPLATE_ID`. The worker
+shares the existing server-only `EMAILJS_SERVICE_ID`, `EMAILJS_PUBLIC_KEY` and
+`EMAILJS_PRIVATE_KEY` settings. Both templates take `to_email`, `user_name`,
+`movie_name`, `episode_number`, `release_date`, `movie_banner` and `watch_url`.
+Link to account settings so recipients can change their email preferences.
+
+New movie email is opt-in on the profile. Episode email follows the existing
+favorites list and can be turned off there. The worker spaces provider requests,
+uses the existing Firestore background budget, and records counts and an event
+ID in the workflow log. Persistent cursors and delivery receipts live under
+`ReleaseMail/private`. Review receipts in state `unknown` or `claimed` against
+provider history before any manual resend. A timed-out or interrupted attempt
+can have been accepted, so the worker holds these receipts and resumes the queue.
