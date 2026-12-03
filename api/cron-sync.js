@@ -214,6 +214,7 @@ export default async function handler(req, res) {
                         await epRef.set({
                             id: epRef.id,
                             releaseMailAt: admin.firestore.FieldValue.serverTimestamp(),
+                            releaseMailSource: 'worker',
                             movieID: matchedMovie.id,
                             title: matchedMovie.name,
                             numberEpisode: epNum,

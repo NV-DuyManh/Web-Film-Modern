@@ -145,7 +145,7 @@ async function sync(db, args, openBudget) {
                 const movieNewEps = changes.creates.length;
                 const movieFixedEps = changes.updates.length;
                 const highestEp = changes.highest;
-                for (const ep of changes.creates) if (!dryRun) { const ref = doc(db, 'Episodes', ep.id), values = { ...ep, releaseMailAt: serverTimestamp(), createdAt: new Date().toISOString() }; if (io) await io.set(ref, values); else await setDoc(ref, values); }
+                for (const ep of changes.creates) if (!dryRun) { const ref = doc(db, 'Episodes', ep.id), values = { ...ep, releaseMailAt: serverTimestamp(), releaseMailSource: 'worker', createdAt: new Date().toISOString() }; if (io) await io.set(ref, values); else await setDoc(ref, values); }
                 for (const ep of changes.updates) {
                     const { id, ...values } = ep;
                     if (!dryRun) { const ref = doc(db, 'Episodes', id), patch = { ...values, updatedAt: new Date().toISOString() }; if (io) await io.update(ref, patch); else await updateDoc(ref, patch); }

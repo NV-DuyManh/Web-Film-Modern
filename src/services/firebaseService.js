@@ -37,7 +37,7 @@ export const addDocument = async (collectionName, values) => {
         const finalData = {
             ...stripRouteMetadata(values),
             id: docRef.id,
-            ...(['Movies', 'Episodes'].includes(collectionName) ? { releaseMailAt: serverTimestamp() } : {}),
+            ...(collectionName === 'Movies' ? { releaseMailAt: serverTimestamp() } : {}),
             ...(CREATED_AT_COLLECTIONS.includes(collectionName) ? { createdAt: Date.now() } : {})
         };
         await trackedSetDoc(docRef, finalData);
@@ -72,6 +72,7 @@ export const fetchDocumentsRealtimePage = (collectionName, pageSize, callback) =
 export const updateDocument = async (collectionName, values, skipUpdatedAt = false) => {
     const { id, ...updatedValues } = stripRouteMetadata(values);
     delete updatedValues.releaseMailAt;
+    delete updatedValues.releaseMailSource;
     if (SECURE_ACCOUNTS_ENABLED && collectionName === 'Movies' && skipUpdatedAt && Object.keys(updatedValues).length === 1 && Object.hasOwn(updatedValues, 'views')) {
         await updateDoc(doc(db, 'Movies', id), { views: increment(1) }); return;
     }

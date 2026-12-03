@@ -1,6 +1,6 @@
 import { parseEpisode, episodeKey } from '../../../../utils/episodes';
 import { routeSegment, findRouteEntity } from '../../../../utils/nameRoutes';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useContext, useEffect } from 'react';
 import { useMovies } from '../../../../hooks/useCollections';
 import { useSearchParams } from 'react-router-dom';
 import ModalEpisodes from './ModalEpisodes';
@@ -9,6 +9,10 @@ import { addDocument, updateDocument, fetchDataById } from '../../../../services
 import { Autocomplete, TextField, createFilterOptions } from '@mui/material';
 import { BsSearch } from 'react-icons/bs';
 import { FaPlus } from 'react-icons/fa';
+import { UserContext } from '../../../../contexts/UserProvider';
+import { NEW_EPISODE, YOUR_SERVICE_ID, YOUR_USER_ID } from '../../../../utils/Constants';
+import { createManualEpisode } from '../../../../utils/manualEpisodeMail';
+import emailjs from '@emailjs/browser';
 import { MdMovie } from 'react-icons/md';
 
 const inner = { numberEpisode: "", title: "", movieID: "", url: "" };
@@ -16,6 +20,7 @@ const inner = { numberEpisode: "", title: "", movieID: "", url: "" };
 
 function Episodes() {
     const movies = useMovies();
+    const users = useContext(UserContext);
     
     const [searchParams, setSearchParams] = useSearchParams();
     const [selectedMovie, setSelectedMovie] = useState(null);
@@ -105,6 +110,13 @@ function Episodes() {
         return Object.values(newError).some(e => e !== "");
     };
 
+    const saveNewEpisode = values => createManualEpisode(values, {
+        addDocument,
+        movie: selectedMovie,
+        users,
+        send: params => emailjs.send(YOUR_SERVICE_ID, NEW_EPISODE, params, YOUR_USER_ID),
+    });
+
     const addEpisode = async () => {
         if (validation()) return;
         setLoading(true);
@@ -124,7 +136,7 @@ function Episodes() {
                     submitData.id = existingEp.id;
                     await updateDocument("Episodes", submitData);
                 } else {
-                    await addDocument("Episodes", submitData);
+                    await saveNewEpisode(submitData);
                 }
             } else {
                 await updateDocument("Episodes", submitData);
@@ -203,7 +215,7 @@ function Episodes() {
                         submitData.id = existingEp.id;
                         await updateDocument("Episodes", submitData);
                     } else {
-                        await addDocument("Episodes", submitData);
+                        await saveNewEpisode(submitData);
                     }
                 }
 

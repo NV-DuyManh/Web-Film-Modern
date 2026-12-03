@@ -65,7 +65,7 @@ export async function drainReleaseMail({ db, kind, env = process.env, fetcher = 
         const movie = kind === 'Movies' ? data : typeof movieId === 'string' && movieId && !movieId.includes('/')
             ? (await db.collection('Movies').doc(movieId).get()).data() : null;
         const advance = () => cursor.set({ at, id: source.id });
-        if (!movie || movie.crawlImportState === 'pending' || (kind === 'Episodes' && (!info || data.syncMergedInto))) {
+        if (!movie || movie.crawlImportState === 'pending' || (kind === 'Episodes' && (!info || data.syncMergedInto || data.releaseMailSource !== 'worker'))) {
             await advance();
             return { kind, state: 'skipped' };
         }

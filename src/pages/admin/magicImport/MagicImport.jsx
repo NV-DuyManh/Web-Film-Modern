@@ -511,7 +511,7 @@ Hãy tạo dữ liệu thật phong phú và tự nhiên. Tùy cơ ứng biến 
                         const epRef = doc(collection(db, "Episodes"));
                         await setDoc(epRef, {
                             id: epRef.id,
-                            ...(existingMovie ? { releaseMailAt: serverTimestamp() } : {}),
+                            ...(existingMovie ? { releaseMailAt: serverTimestamp(), releaseMailSource: 'worker' } : {}),
                             movieID: currentMovieId,
                             title: movie.name,
                             numberEpisode: Number(movie.epNumber),

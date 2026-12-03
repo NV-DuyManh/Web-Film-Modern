@@ -11,6 +11,7 @@ import accountHandler from '../api/accounts.js';
 import { deliverReleaseMail } from '../scripts/deliverReleaseMail.mjs';
 import { drainReleaseMail } from '../server/accounts/releaseMail.js';
 import { BACKGROUND_READ_LIMIT, quotaDay } from '../src/utils/backgroundQuota.js';
+import { createManualEpisode } from '../src/utils/manualEpisodeMail.js';
 import { createAccountService } from '../server/accounts/service.js';
 
 const emulator = '127.0.0.1:18089';
@@ -24,6 +25,43 @@ test('disabled or incomplete release mail does no database or provider work', as
     for (const override of [{ RELEASE_MAIL_ENABLED: 'false' }, { EMAILJS_PRIVATE_KEY: '' }, { RELEASE_MAIL_START_AT: '' }, { EMAILJS_NEW_MOVIE_TEMPLATE_ID: '' }, { RELEASE_MAIL_DAILY_LIMIT: '' }]) {
         assert.equal((await drainReleaseMail({ kind: 'Movies', env: { ...env, ...override } })).state, 'unconfigured');
     }
+});
+
+test('manual episode submit sends only after a successful save and isolates provider failure', async () => {
+    const order = [];
+    const values = { movieID: 'film', numberEpisode: 12 };
+    const result = await createManualEpisode(values, {
+        addDocument: async (collection, payload) => {
+            assert.equal(collection, 'Episodes');
+            assert.equal(payload, values);
+            order.push('saved');
+            return { id: 'manual', ...payload };
+        },
+        movie: { slug: 'film-name', name: 'Film' },
+        users: [
+            { email: 'fan@example.test', listFavorite: ['film'] },
+            { email: 'FAN@example.test', listFavorite: ['film'] },
+            { email: 'unrelated@example.test', listFavorite: ['another-film'] },
+            { email: 'optout@example.test', listFavorite: ['film'], favoriteEpisodeMail: false },
+            {},
+        ],
+        send: async params => {
+            order.push(params.to_email);
+            assert.equal(params.episode_number, 12);
+            assert.equal(params.watch_url, 'https://mfilm.online/phim/film-name');
+            throw new Error('provider unavailable');
+        },
+        onFailure: () => order.push('provider rejected'),
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(result.id, 'manual');
+    assert.deepEqual(order, ['saved', 'fan@example.test', 'provider rejected']);
+
+    await assert.rejects(createManualEpisode(values, {
+        addDocument: async () => { throw new Error('write failed'); },
+        users: [{ email: 'fan@example.test', listFavorite: ['film'] }],
+        send: () => assert.fail('mail sent after failed write'),
+    }), /write failed/);
 });
 
 test('accounts API rejects release mail without worker authentication', async t => {
@@ -136,7 +174,7 @@ test('scheduled discovery, episode sync and mail worker against local Firestore'
         email: i === 5 ? 'page-0@example.test' : 'page-' + i + '@example.test',
         listFavorite: [movieId],
     });
-    await db.doc('Episodes/four').set({ movieID: movieId, nameEpisode: '4', releaseMailAt: admin.firestore.FieldValue.serverTimestamp() });
+    await db.doc('Episodes/four').set({ movieID: movieId, nameEpisode: '4', releaseMailSource: 'worker', releaseMailAt: admin.firestore.FieldValue.serverTimestamp() });
     const budget = db.doc('Settings/BackgroundQuota');
     await budget.set({ day: quotaDay(), reads: BACKGROUND_READ_LIMIT, writes: 0 });
     assert.equal((await drain('Episodes')).state, 'budget');
@@ -154,5 +192,28 @@ test('scheduled discovery, episode sync and mail worker against local Firestore'
     assert.deepEqual(sent.filter(item => item[2] === '4').map(item => item[1]), [
         'follower@example.test', 'page-0@example.test', 'page-1@example.test', 'page-3@example.test', 'page-4@example.test',
     ]);
+
+    // The manual admin flow delivers while the worker is disabled. After
+    // enabling it, a sync can repair the same episode without taking ownership.
+    assert.equal((await drain('Episodes', { env: { ...env, RELEASE_MAIL_ENABLED: 'false' } })).state, 'unconfigured');
+    const manual = [];
+    const manualRef = db.doc('Episodes/manual-five');
+    await createManualEpisode({ movieID: movieId, nameEpisode: '5', numberEpisode: 5, url: 'https://fixture.invalid/legacy' }, {
+        addDocument: async (_, values) => { await manualRef.set(values); return values; },
+        movie: source,
+        users: [{ email: 'follower@example.test', listFavorite: [movieId] }],
+        send: params => manual.push(params.to_email),
+    });
+    assert.deepEqual(manual, ['follower@example.test']);
+    assert.equal((await manualRef.get()).get('releaseMailAt'), undefined);
+    // An old timestamp alone also cannot make a browser-owned record eligible.
+    await manualRef.update({ releaseMailAt: admin.firestore.FieldValue.serverTimestamp() });
+    episodes.push(episode(5));
+    await runCloudSync(client, ['--force']);
+    assert.equal((await manualRef.get()).get('url'), episodes.at(-1).link_embed);
+    assert.equal((await drain('Episodes')).state, 'skipped');
+    assert.equal((await drain('Episodes')).state, 'idle');
+    assert.equal(sent.filter(item => item[2] === '5').length, 0);
+
 
 });

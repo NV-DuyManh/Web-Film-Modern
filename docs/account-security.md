@@ -127,7 +127,10 @@ shares the existing server-only `EMAILJS_SERVICE_ID`, `EMAILJS_PUBLIC_KEY` and
 Link to account settings so recipients can change their email preferences.
 
 New movie email is opt-in on the profile. Episode email follows the existing
-favorites list and can be turned off there. The worker spaces provider requests,
+favorites list and can be turned off there. The existing admin form continues to
+send browser email when it adds an episode. Those records carry no worker
+marker, so activation cannot replay them. The worker handles episodes created
+by sync and import jobs. It spaces provider requests,
 uses the existing Firestore background budget, and records counts and an event
 ID in the workflow log. Persistent cursors and delivery receipts live under
 `ReleaseMail/private`. Review receipts in state `unknown` or `claimed` against
