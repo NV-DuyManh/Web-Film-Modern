@@ -13,10 +13,14 @@ import { fetchMoviesList } from '../src/services/kkphimService.js';
 import { createKkphimImporter } from '../src/utils/kkphimImporter.js';
 
 
-export async function crawlOnCloud({ dryRun = false, daily = false } = {}) {
+async function cloudDatabase() {
     const app = initializeApp({ projectId: 'manhfilm-105b3', apiKey: 'AIzaSyB2Ond6N_MfRlTIWj8nWD5VZm5BQQGh5xk' }, 'kkphim-cloud-crawler');
-await authorizeCloud(app);
-const db = getFirestore(app);
+    await authorizeCloud(app);
+    return getFirestore(app);
+}
+
+export async function crawlOnCloud({ dryRun = false, daily = false, database, publish = publishCatalog } = {}) {
+    const db = database || await cloudDatabase();
     const ref = doc(db, 'Settings', DAILY_CRAWLER_SETTINGS_ID);
     let io;
     const read = async () => (await (io ? io.read(ref, true) : getDocFromServer(ref))).data();
@@ -73,10 +77,10 @@ const db = getFirestore(app);
             }, owner: process.env.GITHUB_RUN_ID || 'cloud' });
         console.log(JSON.stringify(result));
         if (catalogChanged) {
-            await publishCatalog(caches);
+            await publish(caches);
             if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, 'publish=true\n');
         }
-    } finally { try { await io?.flush(); } finally { await terminate(db); } }
+    } finally { try { await io?.flush(); } finally { if (!database) await terminate(db); } }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

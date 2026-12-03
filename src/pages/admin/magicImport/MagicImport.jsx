@@ -11,7 +11,7 @@ import { FaMagic, FaCloudUploadAlt, FaCheckCircle, FaFileExcel, FaTrash, FaExcha
 import * as XLSX from 'xlsx';
 import { parseTSV, mapMovieData } from './MagicParser';
 import { db } from '../../../config/firebaseConfig';
-import { collection, doc, getDocFromServer } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, serverTimestamp } from 'firebase/firestore';
 
 import { CategoryContext } from '../../../contexts/CategoryProvider';
 import { PlanContext } from '../../../contexts/PlanProvider';
@@ -499,7 +499,7 @@ Hãy tạo dữ liệu thật phong phú và tự nhiên. Tùy cơ ứng biến 
                                 delete submitMovie[key];
                             }
                         });
-                        await setDoc(movieRef, submitMovie);
+                        await setDoc(movieRef, { ...submitMovie, releaseMailAt: serverTimestamp() });
                         localMovies.push({ id: currentMovieId, name: movie.name, otherName: movie.otherName || '', slug: movie.slug || slugify(movie.name) });
                         moviesAdded++;
                     }
@@ -511,6 +511,7 @@ Hãy tạo dữ liệu thật phong phú và tự nhiên. Tùy cơ ứng biến 
                         const epRef = doc(collection(db, "Episodes"));
                         await setDoc(epRef, {
                             id: epRef.id,
+                            ...(existingMovie ? { releaseMailAt: serverTimestamp(), releaseMailSource: 'worker' } : {}),
                             movieID: currentMovieId,
                             title: movie.name,
                             numberEpisode: Number(movie.epNumber),

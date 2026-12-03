@@ -1,10 +1,13 @@
+import { fileURLToPath } from 'node:url';
 import { authorizeCloud } from './lib/cloudAuth.mjs';
 import { backgroundFirestore } from './lib/backgroundFirestore.mjs';
 import { episodeSourceFingerprint } from '../src/utils/episodeSourceFingerprint.js';
 import { nextQuotaReset } from '../src/utils/backgroundQuota.js';
 import { movieTime } from '../src/utils/movieRecency.js';
 import { initializeApp } from "firebase/app";
-import { getFirestore, collection, doc, getDocs, setDoc, updateDoc, query, where, getDoc, runTransaction, terminate, limit, orderBy, documentId, startAfter } from "firebase/firestore";
+import { getFirestore, collection, doc, getDocs, setDoc, updateDoc, query, where, getDoc, runTransaction, terminate, limit, orderBy, documentId, startAfter, serverTimestamp } from "firebase/firestore";
+import { episodeSyncChanges } from '../src/utils/episodeSync.js';
+import { nameSlug } from '../src/utils/nameRoutes.js';
 
 const firebaseConfig = {
     apiKey: "AIzaSyB2Ond6N_MfRlTIWj8nWD5VZm5BQQGh5xk",
@@ -15,14 +18,6 @@ const firebaseConfig = {
     appId: "1:812294175210:web:9f8795c9cbfa2b486ada93",
     measurementId: "G-NWLLNRS8LZ"
 };
-
-const app = initializeApp(firebaseConfig);
-await authorizeCloud(app);
-const db = getFirestore(app);
-let io;
-
-import { episodeSyncChanges } from '../src/utils/episodeSync.js';
-import { nameSlug } from '../src/utils/nameRoutes.js';
 
 const BASE_URL = 'https://phimapi.com';
 
@@ -36,8 +31,19 @@ const mapMovieStatus = (status) => {
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-async function runCloudSync() {
-    const dryRun = process.argv.includes('--dry-run');
+export async function runCloudSync(db, args = process.argv) {
+    let budget;
+    async function openBudget() {
+        budget = await backgroundFirestore(db, { initialReads: 2 });
+        return budget;
+    }
+    try { await sync(db, args, openBudget); }
+    finally { await budget?.flush(); }
+}
+
+async function sync(db, args, openBudget) {
+    let io;
+    const dryRun = args.includes('--dry-run');
     console.log(`[CloudSync] 🚀 Bắt đầu quét và đồng bộ tập mới trên Cloud...`);
     const lock = doc(db, 'Settings', 'CloudEpisodeSync');
     const settings = (await getDoc(lock)).data() || {};
@@ -54,7 +60,7 @@ async function runCloudSync() {
     // Use the SDK stream there: the public transaction RPC currently returns RESOURCE_EXHAUSTED.
     // Direct local writes still require an atomic transaction; --dry-run never writes.
     const serializedRunner = process.env.GITHUB_ACTIONS === 'true';
-    const force = process.argv.includes('--force');
+    const force = args.includes('--force');
     const claim = async (read, write) => {
         const state = (await read()).data() || {};
         const now = Date.now();
@@ -63,7 +69,7 @@ async function runCloudSync() {
         return true;
     };
     if (!dryRun && serializedRunner) {
-        io = await backgroundFirestore(db, { initialReads: 2 });
+        io = await openBudget();
         const budget = io.counter.snapshot();
         if (budget.reads + 8 >= budget.readLimit || budget.writes + 8 >= budget.writeLimit) {
             await io.update(lock, { resumeAt: nextQuotaReset() }, true);
@@ -77,7 +83,7 @@ async function runCloudSync() {
     if (!acquired) { console.log('[CloudSync] Đã chạy gần đây hoặc đang chạy ở nơi khác.'); return; }
     try {
         let targetMovies = [];
-        if (process.argv.includes('--full')) {
+        if (args.includes('--full')) {
             let cursor;
             while (true) {
                 const request = query(collection(db, 'Movies'), orderBy(documentId()), limit(250), ...(cursor ? [startAfter(cursor)] : []));
@@ -115,7 +121,7 @@ async function runCloudSync() {
         for (let i = 0; i < targetMovies.length; i++) {
             const movie = targetMovies[i];
             let activeSlug = movie.sourceSlug || movie.slug || nameSlug(movie.otherName || movie.name);
-            if (!activeSlug) continue;
+            if (!activeSlug || movie.crawlImportState === 'pending') continue;
 
             try {
                 const res = await fetch(`${BASE_URL}/phim/${activeSlug}`, { headers: { 'accept': 'application/json' }, signal: AbortSignal.timeout(15000) });
@@ -139,7 +145,7 @@ async function runCloudSync() {
                 const movieNewEps = changes.creates.length;
                 const movieFixedEps = changes.updates.length;
                 const highestEp = changes.highest;
-                for (const ep of changes.creates) if (!dryRun) { const ref = doc(db, 'Episodes', ep.id), values = { ...ep, createdAt: new Date().toISOString() }; if (io) await io.set(ref, values); else await setDoc(ref, values); }
+                for (const ep of changes.creates) if (!dryRun) { const ref = doc(db, 'Episodes', ep.id), values = { ...ep, releaseMailAt: serverTimestamp(), releaseMailSource: 'worker', createdAt: new Date().toISOString() }; if (io) await io.set(ref, values); else await setDoc(ref, values); }
                 for (const ep of changes.updates) {
                     const { id, ...values } = ep;
                     if (!dryRun) { const ref = doc(db, 'Episodes', id), patch = { ...values, updatedAt: new Date().toISOString() }; if (io) await io.update(ref, patch); else await updateDoc(ref, patch); }
@@ -196,7 +202,10 @@ async function runCloudSync() {
     }
 }
 
-runCloudSync().catch(err => {
-    console.error("[CloudSync] Fatal error:", err);
-    process.exitCode = 1;
-}).finally(async () => { try { await io?.flush(); } finally { await terminate(db); } });
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+    const app = initializeApp(firebaseConfig);
+    await authorizeCloud(app);
+    const db = getFirestore(app);
+    runCloudSync(db).catch(error => { console.error('[CloudSync] Fatal error:', error); process.exitCode = 1; })
+        .finally(() => terminate(db));
+}

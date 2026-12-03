@@ -31,6 +31,10 @@ export function createAccountService({ db, auth, encryptionKey }) {
         const previous = existing.data() || {};
         const profile = safeProfile({ ...previous, ...user });
         const email = emailOf(profile.email);
+        // Consent applies to this address and starts when the owner enables it.
+        if (previous.email && email !== emailOf(previous.email)) profile.newMovieMail = false;
+        if (profile.newMovieMail !== true) profile.newMovieMailSince = 0;
+        else if (previous.newMovieMail !== true) profile.newMovieMailSince = Date.now();
         if (email) {
             const lookup = await batch.get(db.collection('AccountEmails').doc(authLookupId(email)));
             if (lookup.exists && (requireNewEmail || lookup.data().userId !== user.id)) fail(409, 'Email already registered');
@@ -148,6 +152,11 @@ export function createAccountService({ db, auth, encryptionKey }) {
         const password = typeof values.password === 'string' && values.password.length ? values.password : undefined;
         if (password !== undefined && !identity.admin) fail(403, 'Use the password change form');
         const patch = profilePatch(values, identity.admin);
+        for (const key of ['newMovieMail', 'favoriteEpisodeMail']) {
+            if (!Object.hasOwn(values, key) || values[key] === old[key]) continue;
+            if (id !== identity.user.id || typeof values[key] !== 'boolean') fail(400, 'Invalid email preference');
+            patch[key] = values[key];
+        }
         for (const field of ['name', 'email', 'phone', 'address', 'sexID', 'avatarUrl', 'imgUrl', 'selectedFrame', 'role', 'planID']) {
             if (patch[field] !== undefined && (typeof patch[field] !== 'string' || patch[field].length > (field.endsWith('Url') ? 10000 : 1000))) fail(400, 'Invalid profile field');
         }
