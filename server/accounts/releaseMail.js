@@ -8,6 +8,7 @@ import { resolveMovieImages } from '../../src/utils/movieImages.js';
 import { emailjsConfigured, sendTemplate } from './emailjs.js';
 
 const PAGE = 4;
+const ROLLING_WINDOW_MS = 31 * 24 * 60 * 60 * 1000;
 const digest = parts => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const templates = { Movies: 'EMAILJS_NEW_MOVIE_TEMPLATE_ID', Episodes: 'EMAILJS_NEW_EPISODE_TEMPLATE_ID' };
 
@@ -27,8 +28,9 @@ export async function drainReleaseMail({ db, kind, env = process.env, fetcher = 
     const start = Date.parse(env.RELEASE_MAIL_START_AT);
     const template = env[templates[kind]];
     const dailyLimit = Number(env.RELEASE_MAIL_DAILY_LIMIT);
+    const rollingLimit = Number(env.RELEASE_MAIL_ROLLING_LIMIT);
     if (env.RELEASE_MAIL_ENABLED !== 'true' || !Number.isFinite(start) || !emailjsConfigured(env) || !template?.trim()
-        || !Number.isSafeInteger(dailyLimit) || dailyLimit < 1) {
+        || !Number.isSafeInteger(dailyLimit) || dailyLimit < 1 || !Number.isSafeInteger(rollingLimit) || rollingLimit < dailyLimit) {
         return { state: 'unconfigured', kind };
     }
     const root = db.collection('ReleaseMail').doc('private');
@@ -106,13 +108,19 @@ export async function drainReleaseMail({ db, kind, env = process.env, fetcher = 
                 const receipt = event.collection('deliveries').doc(digest([email]));
                 const existing = await tx.get(receipt);
                 if (existing.exists) return existing.get('state') === 'claimed' ? { uncertain: true } : null;
-                const day = quotaDay(now());
+                const claimedAt = now();
+                const day = quotaDay(claimedAt);
                 const usage = root.collection('limits').doc('provider');
                 const counter = (await tx.get(usage)).data();
                 const attempts = counter?.day === day ? counter.attempts : 0;
                 if (attempts >= dailyLimit) return { limited: true };
-                tx.set(usage, { day, attempts: attempts + 1 });
-                tx.create(receipt, { state: 'claimed', at: now(), userId: user.id, movieId, episode: info?.key || '' });
+                const oldestDay = quotaDay(claimedAt - ROLLING_WINDOW_MS);
+                const history = counter?.recentDays || (counter?.day ? { [counter.day]: counter.attempts } : {});
+                const recentDays = Object.fromEntries(Object.entries(history).filter(([date]) => date >= oldestDay));
+                if (Object.values(recentDays).reduce((sum, count) => sum + count, 0) >= rollingLimit) return { limited: true };
+                recentDays[day] = attempts + 1;
+                tx.set(usage, { day, attempts: attempts + 1, recentDays });
+                tx.create(receipt, { state: 'claimed', at: claimedAt, userId: user.id, movieId, episode: info?.key || '' });
                 return { receipt, email, name: current.name || email };
             });
             if (!claim) { result.skipped++; continue; }
@@ -121,10 +129,12 @@ export async function drainReleaseMail({ db, kind, env = process.env, fetcher = 
             let outcome = 'sent';
             try {
                 await sendTemplate(template, {
+                    mfilm_release: true, mfilm_new_movie: kind === 'Movies',
                     to_email: claim.email, user_name: claim.name,
                     movie_name: movie.otherName || movie.name || 'MFILM',
                     episode_number: info?.label || '', movie_banner: resolveMovieImages(movie).bannerUrl,
                     watch_url: 'https://www.mfilm.online/phim/' + encodeURIComponent(movieId),
+                    preferences_url: 'https://www.mfilm.online/account/account',
                     release_date: new Date(releasedAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
                 }, env, fetcher);
             } catch (error) {

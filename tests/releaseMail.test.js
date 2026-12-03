@@ -19,12 +19,12 @@ import { createAccountService } from '../server/accounts/service.js';
 const emulator = '127.0.0.1:18089';
 const env = {
     RELEASE_MAIL_ENABLED: 'true', RELEASE_MAIL_START_AT: '2020-01-01T00:00:00Z',
-    RELEASE_MAIL_DAILY_LIMIT: '100', EMAILJS_SERVICE_ID: 'service', EMAILJS_PUBLIC_KEY: 'public', EMAILJS_PRIVATE_KEY: 'private',
+    RELEASE_MAIL_DAILY_LIMIT: '100', RELEASE_MAIL_ROLLING_LIMIT: '150', EMAILJS_SERVICE_ID: 'service', EMAILJS_PUBLIC_KEY: 'public', EMAILJS_PRIVATE_KEY: 'private',
     EMAILJS_NEW_MOVIE_TEMPLATE_ID: 'movie', EMAILJS_NEW_EPISODE_TEMPLATE_ID: 'episode',
 };
 
 test('disabled or incomplete release mail does no database or provider work', async () => {
-    for (const override of [{ RELEASE_MAIL_ENABLED: 'false' }, { EMAILJS_PRIVATE_KEY: '' }, { RELEASE_MAIL_START_AT: '' }, { EMAILJS_NEW_MOVIE_TEMPLATE_ID: '' }, { RELEASE_MAIL_DAILY_LIMIT: '' }]) {
+    for (const override of [{ RELEASE_MAIL_ENABLED: 'false' }, { EMAILJS_PRIVATE_KEY: '' }, { RELEASE_MAIL_START_AT: '' }, { EMAILJS_NEW_MOVIE_TEMPLATE_ID: '' }, { RELEASE_MAIL_DAILY_LIMIT: '' }, { RELEASE_MAIL_ROLLING_LIMIT: '' }]) {
         assert.equal((await drainReleaseMail({ kind: 'Movies', env: { ...env, ...override } })).state, 'unconfigured');
     }
 });
@@ -147,6 +147,9 @@ test('scheduled discovery, episode sync and mail worker against local Firestore'
     const drain = (kind, overrides = {}) => drainReleaseMail({ db, kind, env, pause: async () => {}, fetcher: async (url, options) => {
         assert.equal(url, 'https://api.emailjs.com/api/v1.0/email/send');
         const body = JSON.parse(options.body);
+        assert.equal(body.template_params.mfilm_release, true);
+        assert.equal(body.template_params.mfilm_new_movie, kind === 'Movies');
+        assert.equal(body.template_params.preferences_url, 'https://www.mfilm.online/account/account');
         sent.push([body.template_id, body.template_params.to_email, body.template_params.episode_number]);
         return provider();
     }, ...overrides });
@@ -224,6 +227,20 @@ test('scheduled discovery, episode sync and mail worker against local Firestore'
     assert.deepEqual(sent.filter(item => item[2] === '4').map(item => item[1]), [
         'follower@example.test', 'page-0@example.test', 'page-1@example.test', 'page-3@example.test', 'page-4@example.test',
     ]);
+
+    const currentUsage = (await usage.get()).data();
+    const yesterday = quotaDay(Date.now() - 24 * 60 * 60 * 1000);
+    const expiredDay = quotaDay(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    await usage.set({ day: yesterday, attempts: 150, recentDays: { [yesterday]: 150, [expiredDay]: 150 } });
+    await db.doc('Movies/rolling-limit-fixture').set({ name: 'Rolling limit', releaseMailAt: admin.firestore.FieldValue.serverTimestamp() });
+    await profiles.doc('late').update({ newMovieMail: false });
+    await accounts.save({ user: { id: 'subscriber' } }, { newMovieMail: true });
+    await profiles.doc('subscriber').set({ newMovieMailSince: 1 }, { merge: true });
+    assert.equal((await drain('Movies')).state, 'provider-limit');
+    await usage.set({ day: expiredDay, attempts: 150, recentDays: { [expiredDay]: 150 } });
+    assert.equal((await drain('Movies')).sent, 1);
+    assert.equal((await usage.get()).get('recentDays')[expiredDay], undefined);
+    await usage.set(currentUsage);
 
     // The manual admin flow delivers while the worker is disabled. After
     // enabling it, a sync can repair the same episode without taking ownership.

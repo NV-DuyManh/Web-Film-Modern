@@ -16,7 +16,12 @@ export async function localAdminDatabase() {
             if (!config.user?.email || !tokens.access_token || seconds < 120) throw new Error('Refresh the Firebase CLI login before continuing');
             const client = new OAuth2Client();
             client.setCredentials({ access_token: tokens.access_token, expiry_date: tokens.expires_at });
-            return new Firestore({ projectId: 'manhfilm-105b3', authClient: client });
+            return new Firestore({
+                projectId: 'manhfilm-105b3',
+                authClient: client,
+                preferRest: true,
+                customHeaders: { authorization: `Bearer ${tokens.access_token}` },
+            });
     }
 }
 

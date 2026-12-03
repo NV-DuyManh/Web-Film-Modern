@@ -61,10 +61,12 @@ This endpoint intentionally grants simulated access; it is not a commerce API.
    and `CLOUD_WORKER_TOKEN` from the recovery file. Retain the existing Firebase
    Admin certificate variables (`FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`,
    `FIREBASE_PROJECT_ID`). Never prefix these secrets with `VITE_`.
-3. Run `node scripts/prepareAccountsLocal.mjs --apply --backup=<snapshot file>`.
+3. Publish the transitional `firestore.rules` and verify client access to the
+   account credential, email and directory collections is denied. Then run
+   `node scripts/prepareAccountsLocal.mjs --apply --backup=<snapshot file>`.
    This prepares encrypted credentials, bounded directory shards and public
    profiles while retaining legacy password fields for the old client. Finish
-   the cutover promptly; production rules are still open at this stage.
+   the cutover promptly to close access to the legacy Users collection.
 4. Set server `SECURE_ACCOUNTS_ENABLED=true` and client
    `VITE_SECURE_ACCOUNTS_ENABLED=true`; deploy. Add the same worker token as a
    GitHub Actions secret. Check the new login and authenticated worker token
@@ -118,13 +120,16 @@ scheduled episode sync on `main` and skips dry runs.
 
 On the production server, configure `RELEASE_MAIL_ENABLED=true`,
 `RELEASE_MAIL_START_AT` (the UTC activation timestamp, after the secure rules
-cutover), and `RELEASE_MAIL_DAILY_LIMIT` (positive maximum requests per Pacific
-day, chosen to leave capacity for recovery email). Set
-`EMAILJS_NEW_MOVIE_TEMPLATE_ID` and `EMAILJS_NEW_EPISODE_TEMPLATE_ID`. The worker
-shares the existing server-only `EMAILJS_SERVICE_ID`, `EMAILJS_PUBLIC_KEY` and
-`EMAILJS_PRIVATE_KEY` settings. Both templates take `to_email`, `user_name`,
-`movie_name`, `episode_number`, `release_date`, `movie_banner` and `watch_url`.
-Link to account settings so recipients can change their email preferences.
+cutover), `RELEASE_MAIL_DAILY_LIMIT` and `RELEASE_MAIL_ROLLING_LIMIT`. The rolling
+limit covers any 31-day billing cycle. Choose both limits to leave capacity
+for password recovery and other transactional email. Set
+`EMAILJS_NEW_MOVIE_TEMPLATE_ID` and `EMAILJS_NEW_EPISODE_TEMPLATE_ID`. Both can
+point to the same template. The worker shares the existing server-only
+`EMAILJS_SERVICE_ID`, `EMAILJS_PUBLIC_KEY` and `EMAILJS_PRIVATE_KEY` settings.
+The template takes `mfilm_release`, `mfilm_new_movie`, `to_email`, `user_name`,
+`movie_name`, `episode_number`, `release_date`, `movie_banner`, `watch_url`
+and `preferences_url`. Use the preferences link so recipients can change
+their email preferences.
 
 New movie email is opt-in on the profile. Episode email follows the existing
 favorites list and can be turned off there. The existing admin form continues to

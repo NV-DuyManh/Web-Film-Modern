@@ -5,7 +5,10 @@ service cloud.firestore {
     // Preserve the existing application's root-collection access.
     // This match does not grant access to nested WatchProgress documents.
     match /{collectionName}/{documentId} {
-      allow read, write: if true;
+      allow read, write: if !(collectionName in [
+        'AccountCredentials', 'AccountDirectory', 'AccountEmails',
+        'AccountIdentities', 'AccountAttempts', 'AccountAudit'
+      ]);
     }
 
     match /Users/{authUid}/WatchProgress/{movieId} {

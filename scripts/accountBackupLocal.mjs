@@ -1,6 +1,6 @@
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { localAdminDatabase, readAdminSnapshot } from './lib/privateAdmin.mjs';
+import { localAdminDatabase } from './lib/privateAdmin.mjs';
 import { collectBackup, sealBackup, openBackup } from '../server/accounts/backup.js';
 
 const keyPath = 'private-backups.local/recovery-key.local.json';
@@ -13,7 +13,7 @@ catch (error) {
     await writeFile(keyPath, JSON.stringify(keys), { flag: 'wx', mode: 0o600 });
 }
 const db = await localAdminDatabase();
-const snapshot = await collectBackup(db, undefined, 5000, { readQuery: readAdminSnapshot, allowIncomplete: process.argv.includes('--save-incomplete') });
+const snapshot = await collectBackup(db, undefined, 5000, { allowIncomplete: process.argv.includes('--save-incomplete') });
 snapshot.accountEncryptionKey = keys.ACCOUNT_ENCRYPTION_KEY;
 const envelope = sealBackup(snapshot, keys.PRIVATE_BACKUP_KEY);
 const opened = openBackup(envelope, keys.PRIVATE_BACKUP_KEY);
