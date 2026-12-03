@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { setImmediate } from 'node:timers/promises';
 import admin from 'firebase-admin';
 import { initializeApp, deleteApp } from 'firebase/app';
@@ -63,6 +64,36 @@ test('manual episode submit sends only after a successful save and isolates prov
         users: [{ email: 'fan@example.test', listFavorite: ['film'] }],
         send: () => assert.fail('mail sent after failed write'),
     }), /write failed/);
+});
+
+test('manual episode notifications space out requests across saves and preserve the episode label', { timeout: 8000 }, async () => {
+    const requests = [];
+    const saves = [];
+    const failures = [];
+    const { promise: delivered, resolve } = Promise.withResolvers();
+    const options = {
+        addDocument: async (_, values) => { saves.push(values.nameEpisode); return values; },
+        users: [{ email: 'fan@example.test', listFavorite: ['film'] }],
+        movie: { slug: 'film-name' },
+        send: async params => {
+            requests.push({ label: params.episode_number, at: performance.now() });
+            if (requests.length === 1) throw new Error('provider rejected first email');
+            resolve();
+        },
+        onFailure: error => failures.push(error.message),
+    };
+
+    await Promise.all([
+        createManualEpisode({ movieID: 'film', nameEpisode: '39-40', numberEpisode: 39 }, options),
+        createManualEpisode({ movieID: 'film', nameEpisode: '41', numberEpisode: 41 }, options),
+    ]);
+    assert.deepEqual(saves, ['39-40', '41']);
+    assert.ok(requests.length < 2);
+
+    await delivered;
+    assert.deepEqual(requests.map(request => request.label), ['39-40', '41']);
+    assert.ok(requests[1].at - requests[0].at >= 1000);
+    assert.deepEqual(failures, ['provider rejected first email']);
 });
 
 test('accounts API rejects release mail without worker authentication', async t => {
