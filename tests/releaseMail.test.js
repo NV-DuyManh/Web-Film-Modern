@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import { randomUUID } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import admin from 'firebase-admin';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getFirestore, connectFirestoreEmulator, terminate } from 'firebase/firestore';
@@ -53,7 +54,7 @@ test('manual episode submit sends only after a successful save and isolates prov
         },
         onFailure: () => order.push('provider rejected'),
     });
-    await new Promise(resolve => setImmediate(resolve));
+    await setImmediate();
     assert.equal(result.id, 'manual');
     assert.deepEqual(order, ['saved', 'fan@example.test', 'provider rejected']);
 
