@@ -126,7 +126,7 @@ for password recovery and other transactional email. Set
 `EMAILJS_NEW_MOVIE_TEMPLATE_ID` and `EMAILJS_NEW_EPISODE_TEMPLATE_ID`. Both can
 point to the same template. The worker shares the existing server-only
 `EMAILJS_SERVICE_ID`, `EMAILJS_PUBLIC_KEY` and `EMAILJS_PRIVATE_KEY` settings.
-The template takes `mfilm_release`, `mfilm_new_movie`, `to_email`, `user_name`,
+The template takes `mfilm_release`, `mfilm_new_movie`, `mail_title`, `to`, `to_email`, `user_name`,
 `movie_name`, `episode_number`, `release_date`, `movie_banner`, `watch_url`
 and `preferences_url`. Use the preferences link so recipients can change
 their email preferences.

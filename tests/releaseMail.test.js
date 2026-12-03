@@ -50,6 +50,7 @@ test('manual episode submit sends only after a successful save and isolates prov
         send: async params => {
             order.push(params.to_email);
             assert.equal(params.episode_number, 12);
+            assert.equal(params.mail_title, ' | Thông báo tập mới');
             assert.equal(params.watch_url, 'https://mfilm.online/phim/film-name');
             throw new Error('provider unavailable');
         },
@@ -149,6 +150,8 @@ test('scheduled discovery, episode sync and mail worker against local Firestore'
         const body = JSON.parse(options.body);
         assert.equal(body.template_params.mfilm_release, true);
         assert.equal(body.template_params.mfilm_new_movie, kind === 'Movies');
+        assert.equal(body.template_params.to, body.template_params.to_email);
+        assert.equal(body.template_params.mail_title, kind === 'Movies' ? ' | Thông báo phim mới' : ' | Thông báo tập mới');
         assert.equal(body.template_params.preferences_url, 'https://www.mfilm.online/account/account');
         sent.push([body.template_id, body.template_params.to_email, body.template_params.episode_number]);
         return provider();

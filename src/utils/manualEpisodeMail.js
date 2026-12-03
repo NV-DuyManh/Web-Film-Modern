@@ -33,6 +33,7 @@ export async function createManualEpisode(values, { addDocument, movie, users, s
         notified.add(email.toLowerCase());
         enqueueDelivery(send, {
             to_email: email,
+            mail_title: ' | Thông báo tập mới',
             user_name: user.name || email,
             movie_name: movie?.otherName || movie?.name || 'Phim Mới',
             episode_number: values.nameEpisode || values.numberEpisode,

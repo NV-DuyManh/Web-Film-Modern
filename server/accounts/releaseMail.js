@@ -130,7 +130,8 @@ export async function drainReleaseMail({ db, kind, env = process.env, fetcher = 
             try {
                 await sendTemplate(template, {
                     mfilm_release: true, mfilm_new_movie: kind === 'Movies',
-                    to_email: claim.email, user_name: claim.name,
+                    mail_title: kind === 'Movies' ? ' | Thông báo phim mới' : ' | Thông báo tập mới',
+                    to: claim.email, to_email: claim.email, user_name: claim.name,
                     movie_name: movie.otherName || movie.name || 'MFILM',
                     episode_number: info?.label || '', movie_banner: resolveMovieImages(movie).bannerUrl,
                     watch_url: 'https://www.mfilm.online/phim/' + encodeURIComponent(movieId),
