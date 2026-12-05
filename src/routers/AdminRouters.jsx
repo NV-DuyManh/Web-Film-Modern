@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import PageLoadingSpinner from '../components/common/PageLoadingSpinner';
 import lazyRetry from '../utils/lazyRetry';
 
@@ -105,6 +105,11 @@ function AdminRouters(props) {
         {
             path: "/profile",
             element: <ProfileAdmin />
+        },
+        {
+            // Release emails use the same preferences link for every role.
+            path: "/account/account",
+            element: <Navigate to="/profile" replace />
         }
     ]
     return (
