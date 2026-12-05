@@ -2,7 +2,7 @@ import process from 'node:process';
 import { createHash } from 'node:crypto';
 import { accountServices } from '../server/accounts/firebase.js';
 import { createAccountService, fail } from '../server/accounts/service.js';
-import { validWorkerSecret, encryptedBackup, migrateAccounts } from '../server/accounts/worker.js';
+import { validWorkerSecret, encryptedBackup, migrateAccounts, backupFailureDetails } from '../server/accounts/worker.js';
 import { drainReleaseMail } from '../server/accounts/releaseMail.js';
 import { createPaymentService } from '../server/accounts/payments.js';
 import { createPublicProfileReader } from '../server/accounts/publicProfiles.js';
@@ -28,11 +28,13 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'private, no-store, max-age=0');
     res.setHeader('Vary', 'Authorization');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    let backupAction;
     try {
         if (req.method !== 'POST') fail(405, 'POST required');
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) fail(415, 'JSON required');
         const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
         if (!body || JSON.stringify(body).length > 200_000) fail(400, 'Invalid request');
+        if (body.action === 'worker-backup' || body.action === 'backup') backupAction = body.action;
         const origin = req.headers.origin;
         if (origin) {
             const host = new URL(origin).host;
@@ -86,7 +88,9 @@ export default async function handler(req, res) {
     } catch (error) {
         const status = error.status || 500;
         // Never log credentials, request bodies, tokens or Firebase private keys.
-        if (status >= 500) console.error('Account request failed', { code: error.code || 'account-service-error' });
+        if (status >= 500 && backupAction) {
+            console.error('Account backup failed', { action: backupAction, ...(backupFailureDetails(error) || { stage: 'setup', category: 'other' }) });
+        } else if (status >= 500) console.error('Account request failed', { code: error.code || 'account-service-error' });
         return res.status(status).json({ error: status >= 500 ? 'Account service temporarily unavailable' : error.message });
     }
 }

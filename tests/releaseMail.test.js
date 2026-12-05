@@ -269,3 +269,39 @@ test('scheduled discovery, episode sync and mail worker against local Firestore'
 
 
 });
+
+
+test('an empty movie audience makes no provider call; later releases reach only the opted-in address', {
+    skip: process.env.MFILM_RELEASE_MAIL_TEST !== '1', timeout: 30000,
+}, async t => {
+    assert.equal(process.env.FIRESTORE_EMULATOR_HOST, emulator);
+    const projectId = 'demo-audience-' + randomUUID().slice(0, 8);
+    const app = admin.initializeApp({ projectId }, projectId);
+    t.after(() => app.delete());
+    const db = app.firestore();
+    const sentTo = [];
+    const now = Date.now();
+    const release = admin.firestore.Timestamp.fromMillis;
+    const drain = () => drainReleaseMail({ db, kind: 'Movies', env, now: () => now, pause: async () => {},
+        fetcher: async (_url, options) => {
+            sentTo.push(JSON.parse(options.body).template_params.to_email);
+            return { ok: true };
+        },
+    });
+    const movie = (id, at) => db.doc('Movies/' + id).set({ name: 'Synthetic fixture', releaseMailAt: release(at) });
+    await db.doc('Users/bystander').set({ email: 'bystander@example.test', newMovieMail: false });
+    await movie('first', now - 2000);
+    const empty = await drain();
+    assert.deepEqual([empty.state, empty.sent, empty.skipped, empty.failed, empty.unknown], ['processed', 0, 0, 0, 0]);
+    assert.deepEqual(sentTo, []);
+    await Promise.all([
+        db.doc('Users/target').set({ email: ' Test-Recipient@Example.Test ', newMovieMail: true, newMovieMailSince: now - 1500 }),
+        db.doc('Users/too-late').set({ email: 'late@example.test', newMovieMail: true, newMovieMailSince: now + 1 }),
+        movie('second', now - 1000),
+    ]);
+    const result = await drain();
+    assert.deepEqual([result.state, result.sent, result.skipped], ['processed', 1, 1]);
+    assert.deepEqual(sentTo, ['test-recipient@example.test']);
+    assert.equal((await drain()).state, 'idle');
+    assert.equal(sentTo.length, 1);
+});
