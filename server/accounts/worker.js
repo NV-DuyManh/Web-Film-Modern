@@ -28,22 +28,28 @@ export function backupFailureDetails(error) {
 }
 
 export async function encryptedBackup(db) {
-    let stage = 'collect';
+    let stage = 'setup';
     try {
+        const { ACCOUNT_ENCRYPTION_KEY: accountKey, PRIVATE_BACKUP_KEY: backupKey } = process.env;
+        // Without both keys, the backup cannot recover protected account credentials.
+        if ([accountKey, backupKey].some(key => Buffer.from(key || '', 'base64').length !== 32)) {
+            throw new Error('Backup recovery keys are not configured');
+        }
+        stage = 'collect';
         const snapshot = await collectBackup(db, count => chargeBackupReads(db, count));
-        snapshot.accountEncryptionKey = process.env.ACCOUNT_ENCRYPTION_KEY;
+        snapshot.accountEncryptionKey = accountKey;
         stage = 'seal';
-        const envelope = sealBackup(snapshot, process.env.PRIVATE_BACKUP_KEY);
+        const envelope = sealBackup(snapshot, backupKey);
         // Authenticate and decrypt every generated backup before publishing it.
         stage = 'verify';
-        if (openBackup(envelope, process.env.PRIVATE_BACKUP_KEY).documents.length !== snapshot.documents.length) throw new Error('Backup verification failed');
+        if (openBackup(envelope, backupKey).documents.length !== snapshot.documents.length) throw new Error('Backup verification failed');
         stage = 'size';
         if (JSON.stringify(envelope).length > 3_800_000) throw new Error('Backup response limit reached; split backup export required');
         return { envelope, count: snapshot.documents.length, createdAt: snapshot.createdAt };
     } catch (error) {
         if (error !== null && (typeof error === 'object' || typeof error === 'function')) {
             const quota = error instanceof BackgroundQuotaError || [8, '8', 'resource-exhausted', 'RESOURCE_EXHAUSTED'].includes(error.code);
-            const configuration = stage === 'seal' && error.message === 'Private backup encryption key required';
+            const configuration = stage === 'setup';
             backupFailures.set(error, { stage, category: quota ? 'quota' : configuration ? 'configuration' : 'other' });
         }
         throw error;
