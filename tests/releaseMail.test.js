@@ -29,6 +29,30 @@ test('disabled or incomplete release mail does no database or provider work', as
     }
 });
 
+test('a Firestore quota or RPC failure defers mail before a recipient can be contacted', async () => {
+    for (const [code, state] of [[8, 'budget'], [4, 'database-unavailable'], [14, 'database-unavailable']]) {
+        const unavailable = { get: async () => { throw Object.assign(new Error('Fixture RPC failure'), { code }); } };
+        const cursor = { collection: () => ({ doc: () => unavailable }) };
+        const db = { collection: () => ({ doc: id => id === 'private' ? cursor : unavailable }) };
+        const result = await drainReleaseMail({ db, kind: 'Movies', env, fetcher: () => assert.fail('provider contacted') });
+        assert.equal(result.state, state);
+        if (code === 8) assert.ok(result.resumeAt > Date.now());
+    }
+});
+
+test('an HTTP gateway timeout is retried once and a deferred movie stream does not stop episodes', async () => {
+    const actions = [];
+    const pauses = [];
+    await deliverReleaseMail({ token: 'fixture', log: () => {}, pause: async delay => pauses.push(delay), fetcher: async (_url, options) => {
+        const { kind } = JSON.parse(options.body);
+        actions.push(kind);
+        if (actions.length === 1) return new Response(null, { status: 504 });
+        return Response.json({ data: { state: kind === 'Movies' ? 'database-unavailable' : 'idle' } });
+    } });
+    assert.deepEqual(actions, ['Movies', 'Movies', 'Episodes']);
+    assert.deepEqual(pauses, [5000]);
+});
+
 test('manual episode submit sends only after a successful save and isolates provider failure', async () => {
     const order = [];
     const values = { movieID: 'film', numberEpisode: 12 };
@@ -175,7 +199,7 @@ test('scheduled discovery, episode sync and mail worker against local Firestore'
     assert.equal((await drain('Episodes')).state, 'idle');
     await runCloudSync(client, ['--force']);
     const parallel = await Promise.all([drain('Episodes'), drain('Episodes')]);
-    assert.ok(parallel.some(result => result.sent === 1));
+    assert.ok(parallel.some(result => result.sent === 1), JSON.stringify(parallel));
     assert.deepEqual(sent.at(-1), ['episode', 'follower@example.test', '2']);
     const ep = db.doc('Episodes/' + movieId + '_2');
     await db.doc('Episodes/legacy-id').set({ ...(await ep.get()).data(), releaseMailAt: admin.firestore.FieldValue.serverTimestamp() });

@@ -9,6 +9,8 @@ export const config = { maxDuration: 20 };
 let database;
 const db = () => database ||= getFirestore(getApps().find(app => app.name === 'episode-metadata') || initializeApp({ projectId: 'manhfilm-105b3', apiKey: 'AIzaSyB2Ond6N_MfRlTIWj8nWD5VZm5BQQGh5xk' }, 'episode-metadata'));
 const stamp = movie => `2:${movie.sourceEpisodesFingerprint || ''}:${movie.episodeMetadataVersion || 0}`;
+const FRESH_MS = 300000;
+const STALE_MS = 86400000;
 
 // Read the initial server snapshot and close the listener. This is the same
 // Firestore read path used by the player for the selected episode.
@@ -41,7 +43,7 @@ function readEpisodeCollection(id) {
 }
 export const publicEpisodeMetadata = episodes => normalizeEpisodes(episodes).map(episode => ({
     id: episode.id, movieID: episode.movieID, numberEpisode: episode.numberEpisode, nameEpisode: String(episode.nameEpisode || episode.numberEpisode),
-    legacyEpisodeNumbers: episode.legacyEpisodeNumbers || [], hasFirstServer: Boolean(episode.url || episode.urlM3u8), hasSecondServer: Boolean(episode.url2),
+    legacyEpisodeNumbers: episode.legacyEpisodeNumbers || [], hasFirstServer: Boolean(episode.url || episode.urlM3u8 || episode.hasFirstServer), hasSecondServer: Boolean(episode.url2 || episode.hasSecondServer),
 }));
 
 export function createEpisodeMetadataHandler({
@@ -63,8 +65,16 @@ export function createEpisodeMetadataHandler({
                     loading = (async () => {
                         const [movie, previous] = await Promise.all([readMovie(id), readCache(id).catch(() => null)]);
                         if (!movie) return { items: [], missing: true };
-                        if (previous?.version === stamp(movie) && previous.refreshAfter > now() && Array.isArray(previous.items)) return { items: previous.items };
-                        const items = publicEpisodeMetadata(await readEpisodes(id));
+                        const previousItems = previous?.version === stamp(movie) && Array.isArray(previous.items) ? previous.items : null;
+                        if (previousItems && previous.refreshAfter > now()) return { items: publicEpisodeMetadata(previousItems) };
+                        let items;
+                        try { items = publicEpisodeMetadata(await readEpisodes(id)); }
+                        catch (error) {
+                            if (previousItems?.length && Number.isFinite(previous.refreshAfter) && previous.refreshAfter + STALE_MS > now()) {
+                                return { items: publicEpisodeMetadata(previousItems), stale: true };
+                            }
+                            throw error;
+                        }
                         // GET must never wait for a Firestore write. The SDK can
                         // retry quota-exhausted writes beyond the request timeout.
                         // Shared memory/CDN caches below already cache this list.
@@ -73,19 +83,23 @@ export function createEpisodeMetadataHandler({
                     pending.set(id, loading);
                 }
                 const value = await loading;
-                cached = { ...value, expiresAt: now() + 300000 }; memory.set(id, cached);
-                if (memory.size > 200) memory.delete(memory.keys().next().value);
+                const at = now();
+                cached = { ...value, expiresAt: at + FRESH_MS, staleUntil: at + STALE_MS };
+                if (!value.stale) {
+                    memory.set(id, cached);
+                    if (memory.size > 200) memory.delete(memory.keys().next().value);
+                }
             }
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
+            res.setHeader('Cache-Control', cached.stale ? 'public, max-age=15, s-maxage=30' : 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600');
             res.setHeader('X-Robots-Tag', 'noindex');
             return res.status(cached.missing ? 404 : 200).end(req.method === 'HEAD' ? '' : JSON.stringify({ items: cached.items }));
         } catch (error) {
             console.warn('Episode metadata unavailable:', error.code || error.message);
             const cached = memory.get(id);
-            if (cached && !cached.missing) {
+            if (cached?.items.length && cached.staleUntil > now()) {
                 res.setHeader('Content-Type', 'application/json; charset=utf-8');
-                res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
+                res.setHeader('Cache-Control', 'public, max-age=15, s-maxage=30');
                 return res.status(200).end(req.method === 'HEAD' ? '' : JSON.stringify({ items: cached.items }));
             }
             res.setHeader('Cache-Control', 'no-store');
