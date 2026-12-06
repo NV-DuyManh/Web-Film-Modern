@@ -1,23 +1,53 @@
 import process from 'node:process';
 import { accountServices } from '../server/accounts/firebase.js';
 import { initializeApp, getApps } from 'firebase/app';
-import { getFirestore, doc, getDoc, getDocs, collection, query, where } from 'firebase/firestore';
+import { getFirestore, doc, collection, query, where, onSnapshot } from 'firebase/firestore';
 import { normalizeEpisodes } from '../src/utils/episodes.js';
 
-export const config = { maxDuration: 60 };
+export const config = { maxDuration: 20 };
 
 let database;
 const db = () => database ||= getFirestore(getApps().find(app => app.name === 'episode-metadata') || initializeApp({ projectId: 'manhfilm-105b3', apiKey: 'AIzaSyB2Ond6N_MfRlTIWj8nWD5VZm5BQQGh5xk' }, 'episode-metadata'));
 const stamp = movie => `2:${movie.sourceEpisodesFingerprint || ''}:${movie.episodeMetadataVersion || 0}`;
+
+// Read the initial server snapshot and close the listener. This is the same
+// Firestore read path used by the player for the selected episode.
+export async function readEpisodeSnapshot(subscribe, timeoutMs = 5000) {
+    let unsubscribe, timer;
+    try {
+        return await new Promise((resolve, reject) => {
+            timer = setTimeout(() => reject(new Error('Episode snapshot timed out')), timeoutMs);
+            unsubscribe = subscribe(snapshot => {
+                if (!snapshot.metadata?.fromCache) resolve(snapshot);
+            }, reject);
+        });
+    } finally {
+        clearTimeout(timer);
+        unsubscribe?.();
+    }
+}
+
+function readDocument(collectionName, id) {
+    return readEpisodeSnapshot((next, error) => collectionName === 'Settings' && process.env.SECURE_ACCOUNTS_ENABLED === 'true'
+        ? accountServices().db.collection(collectionName).doc(id).onSnapshot(next, error)
+        : onSnapshot(doc(db(), collectionName, id), { includeMetadataChanges: true }, next, error));
+}
+
+function readEpisodeCollection(id) {
+    return readEpisodeSnapshot((next, error) => onSnapshot(
+        query(collection(db(), 'Episodes'), where('movieID', '==', id)),
+        { includeMetadataChanges: true }, next, error,
+    ));
+}
 export const publicEpisodeMetadata = episodes => normalizeEpisodes(episodes).map(episode => ({
     id: episode.id, movieID: episode.movieID, numberEpisode: episode.numberEpisode, nameEpisode: String(episode.nameEpisode || episode.numberEpisode),
     legacyEpisodeNumbers: episode.legacyEpisodeNumbers || [], hasFirstServer: Boolean(episode.url || episode.urlM3u8), hasSecondServer: Boolean(episode.url2),
 }));
 
 export function createEpisodeMetadataHandler({
-    readMovie = async id => process.env.SECURE_ACCOUNTS_ENABLED === 'true' ? (await accountServices().db.collection('Movies').doc(id).get()).data() : (await getDoc(doc(db(), 'Movies', id))).data(),
-    readCache = async id => process.env.SECURE_ACCOUNTS_ENABLED === 'true' ? (await accountServices().db.collection('Settings').doc(`EpisodeMetadata_${id}`).get()).data() : (await getDoc(doc(db(), 'Settings', `EpisodeMetadata_${id}`))).data(),
-    readEpisodes = async id => (process.env.SECURE_ACCOUNTS_ENABLED === 'true' ? await accountServices().db.collection('Episodes').where('movieID', '==', id).get() : await getDocs(query(collection(db(), 'Episodes'), where('movieID', '==', id)))).docs.map(item => ({ ...item.data(), id: item.id })),
+    readMovie = async id => (await readDocument('Movies', id)).data(),
+    readCache = async id => (await readDocument('Settings', `EpisodeMetadata_${id}`)).data(),
+    readEpisodes = async id => (await readEpisodeCollection(id)).docs.map(item => ({ ...item.data(), id: item.id })),
     now = Date.now,
 } = {}) {
     const memory = new Map(), pending = new Map();
@@ -53,10 +83,10 @@ export function createEpisodeMetadataHandler({
         } catch (error) {
             console.warn('Episode metadata unavailable:', error.code || error.message);
             const cached = memory.get(id);
-            if (cached) {
+            if (cached && !cached.missing) {
                 res.setHeader('Content-Type', 'application/json; charset=utf-8');
                 res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
-                return res.status(200).end(JSON.stringify({ items: cached.items }));
+                return res.status(200).end(req.method === 'HEAD' ? '' : JSON.stringify({ items: cached.items }));
             }
             res.setHeader('Cache-Control', 'no-store');
             return res.status(503).end('Episode list temporarily unavailable');
