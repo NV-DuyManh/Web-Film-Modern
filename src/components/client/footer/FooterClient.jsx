@@ -94,7 +94,7 @@ function FooterClient() {
                         </div>
 
                         <div className='mt-8 flex w-full items-center justify-center'>
-                            <img src={Logo} alt="MFILM" className='w-105 max-w-full object-contain opacity-95 transition duration-300 hover:scale-105 hover:opacity-100' />
+                            <img src={Logo} alt="MFILM" className='w-105 max-w-full scale-105 object-contain' />
                         </div>
                     </div>
                 </div>
